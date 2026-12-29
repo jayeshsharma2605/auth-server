@@ -1,38 +1,28 @@
--- V2: the built-in permissions and roles (same as jpa.student.registration's V2).
--- To add a permission later, create a NEW migration (V3__...); never edit this file.
+-- V2: what EVERY installation of auth-server needs, and nothing application-specific.
+-- auth-server is itself an application: its permissions protect its own admin features.
+-- Applications such as student-api are registered as DATA (dev seed now, admin API later),
+-- never in these migrations.
 
-INSERT INTO app_permission (name, description) VALUES
-    ('student:read',               'Read students'),
-    ('student:write',              'Create / delete students'),
-    ('course:read',                'Read schools'),
-    ('course:write',               'Create schools'),
-    ('student_profile:read',       'Read any student profile'),
-    ('student_profile:create',     'Create student profiles'),
-    ('student_profile:update',     'Update any student profile'),
-    ('student_profile:delete',     'Delete student profiles'),
-    ('student_profile:read_own',   'Read only your own profile'),
-    ('student_profile:update_own', 'Update only your own profile'),
-    ('user:manage',                'Create / list / enable / disable logins');
+INSERT INTO application (name, description) VALUES
+    ('auth-server', 'This identity provider: users, applications and clients');
 
-INSERT INTO app_role (name, description) VALUES
-    ('ADMIN',        'Full access'),
-    ('ADMINTRAINEE', 'Read everything, update profiles'),
-    ('STUDENT',      'Read, and manage own profile');
+INSERT INTO app_permission (application_id, name, description)
+SELECT a.id, p.name, p.description
+FROM application a,
+     (VALUES
+        ('user:read',          'List and view users'),
+        ('user:manage',        'Create, disable, enable users and reset passwords'),
+        ('application:manage', 'Register applications, their roles and permissions'),
+        ('client:manage',      'Register client apps (redirect URIs, secrets)')
+     ) AS p (name, description)
+WHERE a.name = 'auth-server';
+
+INSERT INTO app_role (application_id, name, description)
+SELECT id, 'ADMIN', 'Administers auth-server' FROM application WHERE name = 'auth-server';
 
 INSERT INTO role_permission (role_id, permission_id)
 SELECT r.id, p.id
-FROM (VALUES
-    ('ADMIN', 'student:read'), ('ADMIN', 'student:write'),
-    ('ADMIN', 'course:read'), ('ADMIN', 'course:write'),
-    ('ADMIN', 'student_profile:read'), ('ADMIN', 'student_profile:create'),
-    ('ADMIN', 'student_profile:update'), ('ADMIN', 'student_profile:delete'),
-    ('ADMIN', 'user:manage'),
-
-    ('ADMINTRAINEE', 'student:read'), ('ADMINTRAINEE', 'course:read'),
-    ('ADMINTRAINEE', 'student_profile:read'), ('ADMINTRAINEE', 'student_profile:update'),
-
-    ('STUDENT', 'student:read'), ('STUDENT', 'course:read'),
-    ('STUDENT', 'student_profile:read_own'), ('STUDENT', 'student_profile:update_own')
-) AS mapping (role_name, permission_name)
-JOIN app_role r       ON r.name = mapping.role_name
-JOIN app_permission p ON p.name = mapping.permission_name;
+FROM app_role r
+JOIN application a    ON a.id = r.application_id AND a.name = 'auth-server'
+JOIN app_permission p ON p.application_id = a.id
+WHERE r.name = 'ADMIN';

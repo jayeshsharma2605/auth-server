@@ -49,20 +49,32 @@ public class DevClientInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        registerIfMissing(postman());
+        registerOrUpdate(postman());
         if (demoClientSecret.isBlank()) {
             log.warn("Dev: app.dev.demo-client-secret is not set - 'demo-client' not registered");
         } else {
-            registerIfMissing(demoClient());
+            registerOrUpdate(demoClient());
         }
     }
 
-    private void registerIfMissing(RegisteredClient client) {
-        if (clients.findByClientId(client.getClientId()) != null) {
-            return;                                      // already registered (every start after the first)
+    /**
+     * New client: register it. Already registered: bring its scopes, URIs and token settings up to date
+     * with the code below (keeping its id and secret), so changes here apply on the next start.
+     */
+    private void registerOrUpdate(RegisteredClient client) {
+        RegisteredClient existing = clients.findByClientId(client.getClientId());
+        if (existing == null) {
+            clients.save(client);
+            log.info("Dev: registered client '{}'", client.getClientId());
+            return;
         }
-        clients.save(client);
-        log.info("Dev: registered client '{}'", client.getClientId());
+        clients.save(RegisteredClient.from(existing)
+                .scopes(scopes -> { scopes.clear(); scopes.addAll(client.getScopes()); })
+                .redirectUris(uris -> { uris.clear(); uris.addAll(client.getRedirectUris()); })
+                .postLogoutRedirectUris(uris -> { uris.clear(); uris.addAll(client.getPostLogoutRedirectUris()); })
+                .clientSettings(client.getClientSettings())
+                .tokenSettings(client.getTokenSettings())
+                .build());
     }
 
     private RegisteredClient postman() {
@@ -75,13 +87,15 @@ public class DevClientInitializer implements CommandLineRunner {
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .scope(OidcScopes.EMAIL)
-                .scope("student-api")                                                // application it may get tokens for
+                .scope("student-api")                                                // applications it may get tokens for
+                .scope("auth-server")                                                // the admin API (needs user:manage)
                 .clientSettings(ClientSettings.builder()
                         .requireProofKey(true)                   // PKCE mandatory
                         .requireAuthorizationConsent(false)      // own test client: no consent screen
                         .build())
                 .tokenSettings(TokenSettings.builder()
-                        .accessTokenTimeToLive(Duration.ofMinutes(15))
+                        // Short: other APIs only notice a revocation when the token expires
+                        .accessTokenTimeToLive(Duration.ofMinutes(5))
                         .build())
                 .build();
     }

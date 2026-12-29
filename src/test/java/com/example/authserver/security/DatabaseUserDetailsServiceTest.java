@@ -20,7 +20,7 @@ import static org.mockito.Mockito.when;
 class DatabaseUserDetailsServiceTest {
 
     private final AppUserRepository repository = mock(AppUserRepository.class);
-    private final DatabaseUserDetailsService service = new DatabaseUserDetailsService(repository);
+    private final DatabaseUserDetailsService service = new DatabaseUserDetailsService(repository, java.time.Clock.systemUTC());
 
     @Test
     void loginSessionCarriesOnlyAuthServersOwnAuthorities() {

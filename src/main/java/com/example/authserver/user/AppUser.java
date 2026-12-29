@@ -2,6 +2,7 @@ package com.example.authserver.user;
 
 import jakarta.persistence.*;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -74,6 +75,13 @@ public class AppUser {
     @Column(name = "token_version", nullable = false)
     private int tokenVersion = 0;
 
+    // Brute-force protection (LoginAttemptService): wrong passwords in a row, and the end of a temporary lock
+    @Column(name = "failed_login_attempts", nullable = false)
+    private int failedLoginAttempts = 0;
+
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -112,6 +120,7 @@ public class AppUser {
 
     public boolean isAccountNonExpired() { return accountNonExpired; }
     public boolean isAccountNonLocked() { return accountNonLocked; }
+    public void setAccountNonLocked(boolean accountNonLocked) { this.accountNonLocked = accountNonLocked; }
     public boolean isCredentialsNonExpired() { return credentialsNonExpired; }
 
     public boolean isEnabled() { return enabled; }
@@ -119,6 +128,29 @@ public class AppUser {
 
     public int getTokenVersion() { return tokenVersion; }
     public void incrementTokenVersion() { this.tokenVersion++; }
+
+    public int getFailedLoginAttempts() { return failedLoginAttempts; }
+    public Instant getLockedUntil() { return lockedUntil; }
+
+    /** A wrong password: count it; returns the new count. */
+    public int recordFailedLogin() { return ++failedLoginAttempts; }
+
+    /** Too many wrong passwords: no login until the given time; the count starts again. */
+    public void lockUntil(Instant until) {
+        this.lockedUntil = until;
+        this.failedLoginAttempts = 0;
+    }
+
+    /** A correct password, or an admin unlock: forget earlier failures and any temporary lock. */
+    public void clearFailedLogins() {
+        this.failedLoginAttempts = 0;
+        this.lockedUntil = null;
+    }
+
+    /** Locked right now, either by an admin or temporarily after too many wrong passwords? */
+    public boolean isLockedAt(Instant now) {
+        return !accountNonLocked || (lockedUntil != null && lockedUntil.isAfter(now));
+    }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
 }

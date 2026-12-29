@@ -11,6 +11,8 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+
 /**
  * Called by Spring Security on every login at auth-server's login page.
  * Spring Security then checks the BCrypt password and the account flags (enabled, locked, expired).
@@ -28,9 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class DatabaseUserDetailsService implements UserDetailsService {
 
     private final AppUserRepository appUserRepository;
+    private final Clock clock;
 
-    public DatabaseUserDetailsService(AppUserRepository appUserRepository) {
+    public DatabaseUserDetailsService(AppUserRepository appUserRepository, Clock clock) {
         this.appUserRepository = appUserRepository;
+        this.clock = clock;
     }
 
     @Override
@@ -46,7 +50,7 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                         .map(SimpleGrantedAuthority::new)
                         .toList())
                 .accountExpired(!user.isAccountNonExpired())
-                .accountLocked(!user.isAccountNonLocked())
+                .accountLocked(user.isLockedAt(clock.instant()))   // admin lock OR too many wrong passwords
                 .credentialsExpired(!user.isCredentialsNonExpired())
                 .disabled(!user.isEnabled())
                 .build();

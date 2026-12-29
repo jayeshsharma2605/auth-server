@@ -65,12 +65,12 @@ class AccessTokenClaimsCustomizerTest {
     }
 
     @Test
-    void disabledUserGetsAVersionThatNeverMatches() {
+    void disabledOrLockedUserGetsNoToken() {
         when(users.findActiveTokenVersion("student1")).thenReturn(Optional.empty());
 
-        JwtClaimsSet claims = customize(OAuth2TokenType.ACCESS_TOKEN, Set.of("student-api"));
-
-        assertThat(claims.<Integer>getClaim("ver")).isEqualTo(AccessTokenClaimsCustomizer.NO_ACTIVE_USER);
+        assertThatThrownBy(() -> customize(OAuth2TokenType.ACCESS_TOKEN, Set.of("student-api")))
+                .isInstanceOf(OAuth2AuthenticationException.class)
+                .hasMessageContaining("not active");
     }
 
     @Test

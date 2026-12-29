@@ -34,23 +34,29 @@ public class AdminInitializer implements CommandLineRunner {
     private final PasswordEncoder passwordEncoder;
     private final String username;
     private final String configuredPassword;
+    private final boolean resetPassword;
 
     public AdminInitializer(AppUserRepository appUserRepository,
                             RoleRepository roleRepository,
                             PasswordEncoder passwordEncoder,
                             @Value("${app.bootstrap.admin.username:admin}") String username,
-                            @Value("${app.bootstrap.admin.password:}") String configuredPassword) {
+                            @Value("${app.bootstrap.admin.password:}") String configuredPassword,
+                            @Value("${app.bootstrap.admin.reset-password:false}") boolean resetPassword) {
         this.appUserRepository = appUserRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.username = username;
         this.configuredPassword = configuredPassword;
+        this.resetPassword = resetPassword;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
         if (appUserRepository.existsWithRole(RoleNames.AUTH_SERVER_APPLICATION, RoleNames.ADMIN)) {
+            if (resetPassword) {
+                resetAdminPassword();
+            }
             return;                                  // normal case after the first start
         }
         if (appUserRepository.existsByUsername(username)) {
@@ -77,6 +83,26 @@ public class AdminInitializer implements CommandLineRunner {
         } else {
             log.info("First admin '{}' created from configuration", username);
         }
+    }
+
+    /**
+     * Lost admin password: set app.bootstrap.admin.password (local.properties or APP_ADMIN_PASSWORD)
+     * AND app.bootstrap.admin.reset-password=true, restart once, then REMOVE reset-password again.
+     * Also unlocks the account and ends all its old tokens.
+     */
+    private void resetAdminPassword() {
+        if (configuredPassword == null || configuredPassword.isBlank()) {
+            log.warn("app.bootstrap.admin.reset-password=true but app.bootstrap.admin.password is empty - nothing changed");
+            return;
+        }
+        appUserRepository.findByUsername(username).ifPresentOrElse(admin -> {
+            admin.setPassword(passwordEncoder.encode(configuredPassword));
+            admin.setAccountNonLocked(true);
+            admin.clearFailedLogins();
+            admin.incrementTokenVersion();
+            log.warn("Admin '{}': password RESET from configuration. Remove app.bootstrap.admin.reset-password now.",
+                    username);
+        }, () -> log.warn("app.bootstrap.admin.reset-password=true but there is no user '{}'", username));
     }
 
     private static String randomPassword(int length) {

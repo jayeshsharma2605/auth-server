@@ -26,6 +26,9 @@ import java.util.Set;
  *   authorities  = what the user may do IN student-api (ApplicationAuthorities), nothing else
  *   ver          = the user's token_version   (instant revocation, checked by the API)
  *
+ * A user who is disabled, locked or deleted gets NO token at all (invalid_grant): this is what makes a
+ * refresh fail right after an admin disables someone, even if the client still holds a refresh token.
+ *
  * Rules:
  *   - one application per access token: asking for two is rejected (invalid_scope), so a token
  *     for student-api can never carry another application's permissions
@@ -43,9 +46,6 @@ public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEnc
     /** Standard OpenID Connect scopes: about the user's identity, never an application. */
     private static final Set<String> IDENTITY_SCOPES = Set.of(
             OidcScopes.OPENID, OidcScopes.PROFILE, OidcScopes.EMAIL, OidcScopes.ADDRESS, OidcScopes.PHONE);
-
-    /** token_version that never matches: used when the user is disabled, locked or gone. */
-    static final int NO_ACTIVE_USER = -1;
 
     private final ApplicationRepository applicationRepository;
     private final ApplicationAuthorities applicationAuthorities;
@@ -102,6 +102,8 @@ public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEnc
     }
 
     private int tokenVersion(String username) {
-        return appUserRepository.findActiveTokenVersion(username).orElse(NO_ACTIVE_USER);
+        return appUserRepository.findActiveTokenVersion(username)
+                .orElseThrow(() -> new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT,
+                        "The user account is not active", null)));
     }
 }

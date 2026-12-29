@@ -18,4 +18,14 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
             where r.application.name = :applicationName and r.name = :roleName""")
     boolean existsWithRole(@Param("applicationName") String applicationName,
                            @Param("roleName") String roleName);
+
+    /**
+     * token_version of an ACTIVE user (enabled, not locked, not expired); empty otherwise.
+     * Goes into every access token as claim "ver" (instant revocation).
+     */
+    @Query("""
+            select u.tokenVersion from AppUser u
+            where u.username = :username
+              and u.enabled = true and u.accountNonLocked = true and u.accountNonExpired = true""")
+    Optional<Integer> findActiveTokenVersion(@Param("username") String username);
 }

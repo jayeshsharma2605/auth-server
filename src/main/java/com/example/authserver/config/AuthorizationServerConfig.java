@@ -10,16 +10,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
-import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
+import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
-import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -67,29 +67,23 @@ public class AuthorizationServerConfig {
                 .build();
     }
 
-   /**
-    * TEMPORARY (7.2): one client kept in memory, so the authorization server can start.
-    * 7.3 replaces this with clients stored in the database.
-    *
-    * "postman" is a PUBLIC client: it can't keep a secret, so it has none and must use PKCE.
-    */
-
+    /** Registered client apps, stored in oauth2_registered_client. Clients are DATA, not code. */
     @Bean
-    public RegisteredClientRepository registeredClientRepository() {
-        RegisteredClient postman = RegisteredClient.withId(UUID.randomUUID().toString())
-                .clientId("postman")
-                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)          // public client: no secret
-                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                .redirectUri("https://oauth.pstmn.io/v1/callback")                   // the ONLY place a code may go
-                .scope(OidcScopes.OPENID)                                            // turns on OIDC: an ID token is issued
-                .scope(OidcScopes.PROFILE)
-                .scope(OidcScopes.EMAIL)
-                .scope("student-api")                                                // the application the token is for (used in 7.4)
-                .clientSettings(ClientSettings.builder()
-                        .requireProofKey(true)                  // PKCE is mandatory
-                        .requireAuthorizationConsent(false)     // own app: no "allow access?" screen
-                        .build())
-                .build();
-        return new InMemoryRegisteredClientRepository(postman);
+    public RegisteredClientRepository registeredClientRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcRegisteredClientRepository(jdbcTemplate);
+    }
+
+    /** Codes, access/ID/refresh tokens per login, stored in oauth2_authorization (survive restarts). */
+    @Bean
+    public OAuth2AuthorizationService authorizationService(JdbcTemplate jdbcTemplate,
+                                                           RegisteredClientRepository clients) {
+        return new JdbcOAuth2AuthorizationService(jdbcTemplate, clients);
+    }
+
+    /** Scopes a user approved for a client, stored in oauth2_authorization_consent. */
+    @Bean
+    public OAuth2AuthorizationConsentService authorizationConsentService(JdbcTemplate jdbcTemplate,
+                                                                         RegisteredClientRepository clients) {
+        return new JdbcOAuth2AuthorizationConsentService(jdbcTemplate, clients);
     }
 }

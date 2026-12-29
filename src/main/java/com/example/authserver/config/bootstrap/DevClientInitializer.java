@@ -2,9 +2,11 @@ package com.example.authserver.config.bootstrap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
@@ -21,7 +23,10 @@ import java.util.UUID;
  * DEV ONLY ("dev" profile): registers the client apps used for local testing, if they are not registered yet.
  * In production, clients are registered through the admin API instead (later step).
  *
- *   postman : PUBLIC client (no secret, so it must use PKCE). Public clients get no refresh token.
+ *   postman     : PUBLIC client (no secret, so it must use PKCE). Public clients get no refresh token.
+ *   demo-client : CONFIDENTIAL web app (has a secret, kept on its server). Gets refresh tokens, which are
+ *                 ROTATED on every use. Short 2-minute access tokens so you can watch a refresh happen.
+ *                 Registered post-logout URI, so "log out" ends the auth-server session too (single logout).
  */
 @Component
 @Profile("dev")
@@ -31,18 +36,37 @@ public class DevClientInitializer implements CommandLineRunner {
     private static final Logger log = LoggerFactory.getLogger(DevClientInitializer.class);
 
     private final RegisteredClientRepository clients;
+    private final PasswordEncoder passwordEncoder;
+    private final String demoClientSecret;
 
-    public DevClientInitializer(RegisteredClientRepository clients) {
+    public DevClientInitializer(RegisteredClientRepository clients,
+                                PasswordEncoder passwordEncoder,
+                                @Value("${app.dev.demo-client-secret:}") String demoClientSecret) {
         this.clients = clients;
+        this.passwordEncoder = passwordEncoder;
+        this.demoClientSecret = demoClientSecret;
     }
 
     @Override
     public void run(String... args) {
-        if (clients.findByClientId("postman") != null) {
+        registerIfMissing(postman());
+        if (demoClientSecret.isBlank()) {
+            log.warn("Dev: app.dev.demo-client-secret is not set - 'demo-client' not registered");
+        } else {
+            registerIfMissing(demoClient());
+        }
+    }
+
+    private void registerIfMissing(RegisteredClient client) {
+        if (clients.findByClientId(client.getClientId()) != null) {
             return;                                      // already registered (every start after the first)
         }
+        clients.save(client);
+        log.info("Dev: registered client '{}'", client.getClientId());
+    }
 
-        RegisteredClient postman = RegisteredClient.withId(UUID.randomUUID().toString())
+    private RegisteredClient postman() {
+        return RegisteredClient.withId(UUID.randomUUID().toString())
                 .clientId("postman")
                 .clientName("Postman (local testing)")
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)          // public: no secret
@@ -60,8 +84,32 @@ public class DevClientInitializer implements CommandLineRunner {
                         .accessTokenTimeToLive(Duration.ofMinutes(15))
                         .build())
                 .build();
+    }
 
-        clients.save(postman);
-        log.info("Dev: registered client 'postman'");
+    private RegisteredClient demoClient() {
+        return RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId("demo-client")
+                .clientName("Demo web app (SSO test)")
+                // Confidential: proves itself at /oauth2/token with its secret (HTTP Basic). Stored as a BCrypt hash.
+                .clientSecret(passwordEncoder.encode(demoClientSecret))
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .redirectUri("http://127.0.0.1:8081/login/oauth2/code/idp")          // the ONLY place codes may go
+                .postLogoutRedirectUri("http://127.0.0.1:8081/")                     // back here after single logout
+                .scope(OidcScopes.OPENID)
+                .scope(OidcScopes.PROFILE)
+                .scope(OidcScopes.EMAIL)
+                .scope("student-api")
+                .clientSettings(ClientSettings.builder()
+                        .requireProofKey(true)                   // PKCE even for confidential clients (OAuth 2.1)
+                        .requireAuthorizationConsent(false)
+                        .build())
+                .tokenSettings(TokenSettings.builder()
+                        .accessTokenTimeToLive(Duration.ofMinutes(2))   // short on purpose: watch the refresh
+                        .refreshTokenTimeToLive(Duration.ofDays(7))
+                        .reuseRefreshTokens(false)                      // ROTATION: every refresh gives a new refresh token
+                        .build())
+                .build();
     }
 }

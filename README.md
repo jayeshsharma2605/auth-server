@@ -86,6 +86,7 @@ Call with an access token for application `auth-server` (scope `auth-server`) of
 | `POST /api/admin/users/{u}/disable` · `/enable` | `user:manage` | Disable (+ revoke) / enable |
 | `POST /api/admin/users/{u}/lock` · `/unlock` | `user:manage` | Lock (+ revoke) / unlock (also ends a lockout) |
 | `PUT /api/admin/users/{u}/password` `{"password"}` | `user:manage` | Set a password (+ revoke) |
+| `POST /api/admin/users/{u}/mfa/reset` | `user:manage` | Lost phone: MFA off, recovery codes deleted (+ revoke) |
 | `GET /api/admin/applications` | `application:manage` | Applications with permissions and roles |
 | `POST /api/admin/applications` | `application:manage` | Register an application |
 | `POST /api/admin/applications/{app}/permissions` | `application:manage` | Add a permission |
@@ -102,7 +103,7 @@ Call with an access token for application `auth-server` (scope `auth-server`) of
 | Revocation | Disable, lock, password change or `revoke` → `token_version` + 1, all `oauth2_authorization` rows deleted (refresh tokens die), all login sessions ended. auth-server's own endpoints reject old tokens at once (`ver` check); APIs see `active=false` at `/oauth2/introspect` |
 | Inactive users | A disabled or locked user gets no token, not even by refresh (`invalid_grant`) |
 | Brute force | 5 failed attempts (password or MFA code) lock the account for 15 minutes (`app.security.login.*`) |
-| MFA | Optional per user: authenticator-app codes (TOTP, RFC 6238) after the password, enforced before any client gets a code |
+| MFA | Optional per user: authenticator-app codes (TOTP, RFC 6238) after the password, enforced before any client gets a code. 10 one-time recovery codes (shown once, stored hashed) for a lost phone; admins can reset MFA |
 | Self-service | Sign up (inactive until the email link is clicked, no roles until an admin grants them), forgot / reset / change password. Email links are single-use, stored only as SHA-256 hashes |
 | Key rotation | `signing-key.previous-aliases` keeps old public keys in the JWKS while only the current key signs |
 | HTTPS | Profile `prod`: HTTPS redirect, secure cookies, forwarded headers, no error details |

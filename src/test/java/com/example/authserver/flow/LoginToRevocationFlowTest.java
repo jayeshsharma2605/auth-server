@@ -26,6 +26,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -56,6 +57,8 @@ class LoginToRevocationFlowTest {
     @Autowired RoleRepository roles;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired UserRevocationService revocation;
+    @Autowired com.example.authserver.mfa.MfaRecoveryService recoveryCodes;
+    @Autowired com.example.authserver.mfa.TotpService totp;
     @Value("${app.dev.demo-client-secret}") String clientSecret;
     @Value("${app.dev.student-api-secret}") String studentApiSecret;
 
@@ -219,6 +222,41 @@ class LoginToRevocationFlowTest {
         // ...and the applications/clients admin needs permissions a service token does not have
         mvc.perform(get("/api/admin/clients").header("Authorization", bearer))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void lostPhoneRecoveryCodeOnceThenAdminResetsMfa() throws Exception {
+        AppUser user = users.findByUsername(USERNAME).orElseThrow();
+        user.enableMfa(totp.newSecret());
+        String code = recoveryCodes.generate(user).getFirst();
+
+        // Password OK -> the code page; nothing else is reachable yet (not even the account page)
+        MvcResult afterPassword = mvc.perform(formLogin().user(USERNAME).password(PASSWORD))
+                .andExpect(redirectedUrl("/login/mfa"))
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) afterPassword.getRequest().getSession(false);
+        mvc.perform(get("/").session(session)).andExpect(redirectedUrl("/login/mfa"));
+
+        // A recovery code instead of the app code: signed in
+        mvc.perform(post("/login/mfa").session(session).with(csrf()).param("code", code))
+                .andExpect(redirectedUrl("/"));
+        mvc.perform(get("/").session(session)).andExpect(status().isOk());
+
+        // The same code a second time: refused
+        MvcResult again = mvc.perform(formLogin().user(USERNAME).password(PASSWORD))
+                .andExpect(redirectedUrl("/login/mfa")).andReturn();
+        mvc.perform(post("/login/mfa").session((MockHttpSession) again.getRequest().getSession(false))
+                        .with(csrf()).param("code", code))
+                .andExpect(redirectedUrl("/login/mfa?error"));
+
+        // No codes left / phone gone: an admin (here the student-api service) resets MFA -> password only again
+        String answer = mvc.perform(post("/oauth2/token").with(httpBasic("student-api", studentApiSecret))
+                        .param("grant_type", "client_credentials").param("scope", "auth-server"))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/admin/users/" + USERNAME + "/mfa/reset")
+                        .header("Authorization", "Bearer " + JsonPath.<String>read(answer, "$.access_token")))
+                .andExpect(status().isOk());
+        mvc.perform(formLogin().user(USERNAME).password(PASSWORD)).andExpect(redirectedUrl("/"));
     }
 
     private MockHttpSession login(String password) throws Exception {

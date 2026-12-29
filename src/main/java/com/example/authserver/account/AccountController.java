@@ -1,5 +1,6 @@
 package com.example.authserver.account;
 
+import com.example.authserver.mfa.MfaRecoveryService;
 import com.example.authserver.mfa.TotpService;
 import com.example.authserver.security.ApplicationAuthorities;
 import com.example.authserver.security.AuditLog;
@@ -16,6 +17,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,16 +39,18 @@ public class AccountController {
     private final ApplicationAuthorities applicationAuthorities;
     private final AccountService accountService;
     private final TotpService totp;
+    private final MfaRecoveryService recoveryCodes;
     private final AuditLog auditLog;
 
     public AccountController(AppUserRepository users, ApplicationRepository applications,
                              ApplicationAuthorities applicationAuthorities, AccountService accountService,
-                             TotpService totp, AuditLog auditLog) {
+                             TotpService totp, MfaRecoveryService recoveryCodes, AuditLog auditLog) {
         this.users = users;
         this.applications = applications;
         this.applicationAuthorities = applicationAuthorities;
         this.accountService = accountService;
         this.totp = totp;
+        this.recoveryCodes = recoveryCodes;
         this.auditLog = auditLog;
     }
 
@@ -94,7 +98,9 @@ public class AccountController {
     public String mfa(Authentication authentication, HttpServletRequest request, Model model) {
         AppUser user = users.findByUsername(authentication.getName()).orElseThrow();
         model.addAttribute("enabled", user.isMfaEnabled());
-        if (!user.isMfaEnabled()) {
+        if (user.isMfaEnabled()) {
+            model.addAttribute("recoveryCodesLeft", recoveryCodes.remaining(user));
+        } else {
             HttpSession session = request.getSession();
             String secret = (String) session.getAttribute(MFA_SETUP_SECRET);
             if (secret == null) {
@@ -109,15 +115,38 @@ public class AccountController {
 
     @PostMapping("/account/mfa/enable")
     @Transactional
-    public String enableMfa(@RequestParam String code, Authentication authentication, HttpServletRequest request) {
+    public String enableMfa(@RequestParam String code, Authentication authentication, HttpServletRequest request,
+                            RedirectAttributes redirect) {
         String secret = (String) request.getSession().getAttribute(MFA_SETUP_SECRET);
         if (secret == null || !totp.verify(secret, code)) {
             return "redirect:/account/mfa?error";
         }
-        users.findByUsername(authentication.getName()).orElseThrow().enableMfa(secret);
+        AppUser user = users.findByUsername(authentication.getName()).orElseThrow();
+        user.enableMfa(secret);
         request.getSession().removeAttribute(MFA_SETUP_SECRET);
         auditLog.event("MFA_ENABLED", authentication.getName(), null);
-        return "redirect:/account/mfa?enabled";
+        // Shown ONCE, on the next page only (flash attribute)
+        redirect.addFlashAttribute("recoveryCodes", recoveryCodes.generate(user));
+        return "redirect:/account/mfa/recovery-codes";
+    }
+
+    /** New recovery codes (the old ones stop working). Needs a current app code. */
+    @PostMapping("/account/mfa/recovery-codes")
+    @Transactional
+    public String newRecoveryCodes(@RequestParam String code, Authentication authentication, RedirectAttributes redirect) {
+        AppUser user = users.findByUsername(authentication.getName()).orElseThrow();
+        if (!user.isMfaEnabled() || !totp.verify(user.getMfaSecret(), code)) {
+            return "redirect:/account/mfa?error";
+        }
+        redirect.addFlashAttribute("recoveryCodes", recoveryCodes.generate(user));
+        auditLog.event("MFA_RECOVERY_CODES_RENEWED", authentication.getName(), null);
+        return "redirect:/account/mfa/recovery-codes";
+    }
+
+    /** Shows the codes just made; on a reload they are gone (never stored in readable form). */
+    @GetMapping("/account/mfa/recovery-codes")
+    public String showRecoveryCodes(Model model) {
+        return model.containsAttribute("recoveryCodes") ? "mfa-recovery-codes" : "redirect:/account/mfa";
     }
 
     @PostMapping("/account/mfa/disable")
@@ -128,6 +157,7 @@ public class AccountController {
             return "redirect:/account/mfa?error";
         }
         user.disableMfa();
+        recoveryCodes.deleteAll(user);
         auditLog.event("MFA_DISABLED", authentication.getName(), null);
         return "redirect:/account/mfa?disabled";
     }

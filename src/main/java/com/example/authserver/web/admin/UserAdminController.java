@@ -7,6 +7,7 @@ import com.example.authserver.user.AppUserRepository;
 import com.example.authserver.user.Role;
 import com.example.authserver.user.RoleRepository;
 import com.example.authserver.security.AuditLog;
+import com.example.authserver.mfa.MfaRecoveryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -28,6 +29,8 @@ import java.util.List;
  *   POST /api/admin/users/{username}/lock       admin lock (no time limit) + revoke
  *   POST /api/admin/users/{username}/unlock     ends an admin lock and a lock after wrong passwords
  *   PUT  /api/admin/users/{username}/password   {"password": "..."}  new password + revoke
+ *   POST /api/admin/users/{username}/mfa/reset  lost phone: MFA off, recovery codes deleted, revoke
+ *                                               (the user signs in with the password and sets MFA up again)
  *   POST   /api/admin/users/{username}/roles                       {"application": "student-api", "role": "STUDENT"}
  *   DELETE /api/admin/users/{username}/roles/{application}/{role}
  *
@@ -43,14 +46,17 @@ public class UserAdminController {
     private final UserRevocationService revocationService;
     private final AuditLog auditLog;
     private final AdminCaller caller;
+    private final MfaRecoveryService recoveryCodes;
 
     public UserAdminController(AppUserRepository appUserRepository, RoleRepository roleRepository,
-                               UserRevocationService revocationService, AuditLog auditLog, AdminCaller caller) {
+                               UserRevocationService revocationService, AuditLog auditLog, AdminCaller caller,
+                               MfaRecoveryService recoveryCodes) {
         this.appUserRepository = appUserRepository;
         this.roleRepository = roleRepository;
         this.revocationService = revocationService;
         this.auditLog = auditLog;
         this.caller = caller;
+        this.recoveryCodes = recoveryCodes;
     }
 
     public record UserStatusResponse(String username, String email, boolean emailVerified, boolean enabled,
@@ -133,6 +139,19 @@ public class UserAdminController {
         revocationService.changePassword(username, request.password());
         auditLog.event("USER_PASSWORD_SET", username, null);
         return status(username);
+    }
+
+    @PostMapping("/mfa/reset")
+    @PreAuthorize("hasAuthority('user:manage')")
+    @Transactional
+    public UserStatusResponse resetMfa(@PathVariable String username) {
+        AppUser user = user(username);
+        caller.checkMayChange(user);
+        user.disableMfa();
+        recoveryCodes.deleteAll(user);
+        revocationService.revokeAll(username);
+        auditLog.event("USER_MFA_RESET", username, null);
+        return UserStatusResponse.of(user);
     }
 
     @PostMapping("/roles")

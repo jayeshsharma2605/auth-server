@@ -11,7 +11,15 @@
   <div class="notice good" th:if="${param.disabled}">Two-step sign-in is off.</div>
 
   <div th:if="${enabled}">
-    <p>Two-step sign-in is <strong>on</strong>. To turn it off, enter a current code from your app.</p>
+    <p>Two-step sign-in is <strong>on</strong>.</p>
+    <p class="muted"><span th:text="${recoveryCodesLeft}">10</span> unused recovery code(s) left.
+       Running low, or lost them? Make new ones (the old ones stop working):</p>
+    <form method="post" th:action="@{/account/mfa/recovery-codes}">
+      <label for="code-new">Code from your app</label>
+      <input id="code-new" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+      <button class="secondary" type="submit">New recovery codes</button>
+    </form>
+    <p style="margin-top:24px">To turn two-step sign-in off, enter a current code from your app.</p>
     <form method="post" th:action="@{/account/mfa/disable}">
       <label for="code-off">Code</label>
       <input id="code-off" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>

@@ -6,11 +6,12 @@
 <main class="card">
   <div class="brand">auth-server</div>
   <h1>Enter your code</h1>
-  <p class="muted">Open your authenticator app and enter the 6-digit code for auth-server.</p>
-  <div class="notice bad" th:if="${param.error}">That code is not right. Codes change every 30 seconds.</div>
+  <p class="muted">Open your authenticator app and enter the 6-digit code for auth-server.
+     Lost your phone? Enter one of your recovery codes instead (for example <code>K7QPM-3XHWD</code>).</p>
+  <div class="notice bad" th:if="${param.error}">That code is not right. App codes change every 30 seconds; a recovery code works only once.</div>
   <form method="post" th:action="@{/login/mfa}">
     <label for="code">Code</label>
-    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus>
+    <input id="code" name="code" autocomplete="one-time-code" maxlength="12" required autofocus>
     <button type="submit">Verify</button>
   </form>
   <form method="post" th:action="@{/logout}"><button class="secondary" type="submit">Cancel and sign out</button></form>

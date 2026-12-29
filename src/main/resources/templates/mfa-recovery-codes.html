@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recovery codes - auth-server</title><link rel="stylesheet" th:href="@{/css/auth.css}"></head>
+<body>
+<main class="card">
+  <div class="brand">auth-server</div>
+  <h1>Your recovery codes</h1>
+  <div class="notice good">Two-step sign-in is on.</div>
+  <p>If you lose the phone with your authenticator app, sign in with one of these codes instead of an app code.
+     <strong>Each code works once.</strong></p>
+  <p class="muted">Save them now (password manager, or print them). They are shown only this once; any older codes no longer work.</p>
+  <table>
+    <tr th:each="code : ${recoveryCodes}"><td><span class="secret" th:text="${code}"></span></td></tr>
+  </table>
+  <a class="button" th:href="@{/account/mfa}">I saved them</a>
+</main>
+</body></html>

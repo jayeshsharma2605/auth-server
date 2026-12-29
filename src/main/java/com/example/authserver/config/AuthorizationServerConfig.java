@@ -10,6 +10,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -21,8 +23,10 @@ import org.springframework.security.oauth2.server.authorization.client.JdbcRegis
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 
+import java.io.InputStream;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.UUID;
@@ -32,24 +36,58 @@ public class AuthorizationServerConfig {
     private static final Logger logger = LoggerFactory.getLogger(AuthorizationServerConfig.class);
 
     /**
-     * DEV: a new 2048-bit RSA key pair at every start, with a random key id ("kid").
-     * Consequence: a restart makes every issued token invalid. A later step loads a fixed key
-     * from a keystore instead, so tokens survive restarts and all instances share one key.
+     * The key that signs every token. Loaded from a PKCS12 keystore, so it is the SAME after every
+     * restart and on every instance: tokens stay valid, and the "kid" is stable (= the alias).
+     *
+     * Rotation later: add the new key to the keystore, sign with it, and keep publishing the old
+     * public key in the JWKSet until the last token signed with it has expired.
+     *
+     * No keystore configured (location empty): a temporary key is generated, with a warning.
      */
-
     @Bean
-    public JWKSource<SecurityContext> jwksource() throws Exception{
+    public JWKSource<SecurityContext> jwksource(ResourceLoader resourceLoader,
+                                                @Value("${app.auth-server.signing-key.location:}") String location,
+                                                @Value("${app.auth-server.signing-key.alias:auth-server}") String alias,
+                                                @Value("${app.auth-server.signing-key.password:}") String password)
+            throws Exception {
+        RSAKey rsaKey = location.isBlank()
+                ? temporaryKey()
+                : keyFromKeystore(resourceLoader.getResource(location), alias, password.toCharArray());
+        return new ImmutableJWKSet<>(new JWKSet(rsaKey));
+    }
+
+    private RSAKey keyFromKeystore(Resource keystore, String alias, char[] password) throws Exception {
+        if (!keystore.exists()) {
+            throw new IllegalStateException("Signing keystore not found: " + keystore
+                    + " - create it (see keys/README.md) or set app.auth-server.signing-key.location");
+        }
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        try (InputStream in = keystore.getInputStream()) {
+            store.load(in, password);
+        }
+        if (!(store.getKey(alias, password) instanceof RSAPrivateKey privateKey)) {
+            throw new IllegalStateException("No RSA private key with alias '" + alias + "' in " + keystore);
+        }
+        RSAPublicKey publicKey = (RSAPublicKey) store.getCertificate(alias).getPublicKey();
+
+        logger.info("Token signing key loaded from keystore: kid={}", alias);
+        return new RSAKey.Builder(publicKey)
+                .privateKey(privateKey)
+                .keyID(alias)                                  // stable key id = alias
+                .build();
+    }
+
+    private RSAKey temporaryKey() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair keyPair = generator.generateKeyPair();
-
         RSAKey rsaKey = new RSAKey.Builder((RSAPublicKey) keyPair.getPublic())
                 .privateKey((RSAPrivateKey) keyPair.getPrivate())
                 .keyID(UUID.randomUUID().toString())
                 .build();
-        logger.info("Token signing key created (dev, in memory): kid={}", rsaKey.getKeyID());
-
-        return new ImmutableJWKSet<>(new JWKSet(rsaKey));
+        logger.warn("No signing keystore configured: using a TEMPORARY key (kid={}). "
+                + "Every restart invalidates all tokens.", rsaKey.getKeyID());
+        return rsaKey;
     }
 
     /** Verifies tokens with the same key; used by the OIDC /userinfo endpoint. */

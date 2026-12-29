@@ -10,8 +10,8 @@ import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
-import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -30,9 +30,11 @@ import java.util.Set;
  *   - one application per access token: asking for two is rejected (invalid_scope), so a token
  *     for student-api can never carry another application's permissions
  *   - no application scope (only openid/profile/email): an identity-only token, e.g. for /userinfo
- *   - ID tokens are not touched here: they are read by the client, not by APIs
+ *   - ID tokens are not touched here: they are read by the client, not by APIs (IdTokenClaimsCustomizer)
+ *
+ * Not a bean on its own: TokenCustomizerConfig combines it with IdTokenClaimsCustomizer into the ONE
+ * customizer bean the authorization server accepts.
  */
-@Component
 public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext> {
 
     public static final String AUTHORITIES_CLAIM = "authorities";
@@ -81,9 +83,13 @@ public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEnc
         }
 
         String application = applications.getFirst();
+        // Plain ArrayLists on purpose: the token's claims are stored as JSON (with their Java types) in
+        // oauth2_authorization and read back through an allowlist (e.g. by /userinfo). ArrayList is on it;
+        // List.of()/List.copyOf() create JDK-internal ImmutableCollections types that are NOT, and the
+        // read fails with "Could not resolve type id 'java.util.ImmutableCollections$List12'".
         context.getClaims()
-                .audience(List.of(application))
-                .claim(AUTHORITIES_CLAIM, List.copyOf(applicationAuthorities.forApplication(username, application)));
+                .audience(new ArrayList<>(List.of(application)))
+                .claim(AUTHORITIES_CLAIM, new ArrayList<>(applicationAuthorities.forApplication(username, application)));
     }
 
     /** Granted scopes that are names of registered applications (identity scopes left out). */

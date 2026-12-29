@@ -19,3 +19,7 @@ src/main/resources/local.properties
 *.p12
 *.jks
 .DS_Store
+
+# keys/: only the README is committed
+keys/*
+!keys/README.md

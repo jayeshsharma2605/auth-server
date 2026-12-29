@@ -42,6 +42,8 @@ public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEnc
 
     public static final String AUTHORITIES_CLAIM = "authorities";
     public static final String VERSION_CLAIM = "ver";
+    /** Client setting: what a SERVICE token of this client may do in an application (comma-separated). */
+    public static final String CLIENT_AUTHORITIES_SETTING_PREFIX = "app.client-authorities.";
 
     /** Standard OpenID Connect scopes: about the user's identity, never an application. */
     private static final Set<String> IDENTITY_SCOPES = Set.of(
@@ -65,7 +67,8 @@ public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEnc
             return;                                     // ID token: leave as is
         }
         if (AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())) {
-            return;                                     // an app acting as itself: there is no user
+            customizeServiceToken(context);             // an app acting as itself: there is no user
+            return;
         }
 
         String username = context.getPrincipal().getName();
@@ -90,6 +93,35 @@ public class AccessTokenClaimsCustomizer implements OAuth2TokenCustomizer<JwtEnc
         context.getClaims()
                 .audience(new ArrayList<>(List.of(application)))
                 .claim(AUTHORITIES_CLAIM, new ArrayList<>(applicationAuthorities.forApplication(username, application)));
+    }
+
+    /**
+     * A service token (client_credentials): an application calling another one as ITSELF, e.g. student-api
+     * creating its users through auth-server's admin API. No user, so no "ver". Its authorities are
+     * configured on the client, per application, as the client setting
+     *   app.client-authorities.<application> = "user:read,user:manage"
+     */
+    private void customizeServiceToken(JwtEncodingContext context) {
+        List<String> applications = requestedApplications(context.getAuthorizedScopes());
+        if (applications.size() > 1) {
+            throw new OAuth2AuthenticationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_SCOPE,
+                    "Request an access token for one application at a time, not " + applications, null));
+        }
+        if (applications.isEmpty()) {
+            return;
+        }
+        String application = applications.getFirst();
+        Object configured = context.getRegisteredClient().getClientSettings()
+                .getSetting(CLIENT_AUTHORITIES_SETTING_PREFIX + application);
+        List<String> authorities = new ArrayList<>();
+        if (configured instanceof String list && !list.isBlank()) {
+            for (String authority : list.split(",")) {
+                authorities.add(authority.trim());
+            }
+        }
+        context.getClaims()
+                .audience(new ArrayList<>(List.of(application)))
+                .claim(AUTHORITIES_CLAIM, authorities);
     }
 
     /** Granted scopes that are names of registered applications (identity scopes left out). */

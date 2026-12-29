@@ -42,13 +42,15 @@ public class UserAdminController {
     private final RoleRepository roleRepository;
     private final UserRevocationService revocationService;
     private final AuditLog auditLog;
+    private final AdminCaller caller;
 
     public UserAdminController(AppUserRepository appUserRepository, RoleRepository roleRepository,
-                               UserRevocationService revocationService, AuditLog auditLog) {
+                               UserRevocationService revocationService, AuditLog auditLog, AdminCaller caller) {
         this.appUserRepository = appUserRepository;
         this.roleRepository = roleRepository;
         this.revocationService = revocationService;
         this.auditLog = auditLog;
+        this.caller = caller;
     }
 
     public record UserStatusResponse(String username, String email, boolean emailVerified, boolean enabled,
@@ -81,6 +83,7 @@ public class UserAdminController {
     @PostMapping("/revoke")
     @PreAuthorize("hasAuthority('user:manage')")
     public UserStatusResponse revoke(@PathVariable String username) {
+        caller.checkMayChange(user(username));
         revocationService.revokeAll(username);
         auditLog.event("USER_REVOKE", username, null);
         return status(username);
@@ -89,6 +92,7 @@ public class UserAdminController {
     @PostMapping("/disable")
     @PreAuthorize("hasAuthority('user:manage')")
     public UserStatusResponse disable(@PathVariable String username) {
+        caller.checkMayChange(user(username));
         revocationService.disable(username);
         auditLog.event("USER_DISABLE", username, null);
         return status(username);
@@ -97,6 +101,7 @@ public class UserAdminController {
     @PostMapping("/enable")
     @PreAuthorize("hasAuthority('user:manage')")
     public UserStatusResponse enable(@PathVariable String username) {
+        caller.checkMayChange(user(username));
         revocationService.enable(username);
         auditLog.event("USER_ENABLE", username, null);
         return status(username);
@@ -105,6 +110,7 @@ public class UserAdminController {
     @PostMapping("/lock")
     @PreAuthorize("hasAuthority('user:manage')")
     public UserStatusResponse lock(@PathVariable String username) {
+        caller.checkMayChange(user(username));
         revocationService.lock(username);
         auditLog.event("USER_LOCK", username, null);
         return status(username);
@@ -113,6 +119,7 @@ public class UserAdminController {
     @PostMapping("/unlock")
     @PreAuthorize("hasAuthority('user:manage')")
     public UserStatusResponse unlock(@PathVariable String username) {
+        caller.checkMayChange(user(username));
         revocationService.unlock(username);
         auditLog.event("USER_UNLOCK", username, null);
         return status(username);
@@ -122,6 +129,7 @@ public class UserAdminController {
     @PreAuthorize("hasAuthority('user:manage')")
     public UserStatusResponse changePassword(@PathVariable String username,
                                              @Valid @RequestBody PasswordRequest request) {
+        caller.checkMayChange(user(username));
         revocationService.changePassword(username, request.password());
         auditLog.event("USER_PASSWORD_SET", username, null);
         return status(username);
@@ -132,6 +140,8 @@ public class UserAdminController {
     @Transactional
     public UserStatusResponse addRole(@PathVariable String username, @Valid @RequestBody RoleAssignmentRequest request) {
         AppUser user = user(username);
+        caller.checkMayChange(user);
+        caller.checkMayAssign(request.application());
         user.addRole(role(request.application(), request.role()));
         auditLog.event("USER_ROLE_ADDED", username, request.application() + ":" + request.role());
         return UserStatusResponse.of(user);
@@ -143,6 +153,8 @@ public class UserAdminController {
     public UserStatusResponse removeRole(@PathVariable String username, @PathVariable String application,
                                          @PathVariable String role) {
         AppUser user = user(username);
+        caller.checkMayChange(user);
+        caller.checkMayAssign(application);
         user.removeRole(role(application, role));
         auditLog.event("USER_ROLE_REMOVED", username, application + ":" + role);
         return UserStatusResponse.of(user);

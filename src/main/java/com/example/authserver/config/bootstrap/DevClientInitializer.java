@@ -1,5 +1,6 @@
 package com.example.authserver.config.bootstrap;
 
+import com.example.authserver.security.AccessTokenClaimsCustomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,9 +28,9 @@ import java.util.UUID;
  *   demo-client : CONFIDENTIAL web app (has a secret, kept on its server). Gets refresh tokens, which are
  *                 ROTATED on every use. Short 2-minute access tokens so you can watch a refresh happen.
  *                 Registered post-logout URI, so "log out" ends the auth-server session too (single logout).
- *   student-api : the student API ITSELF, as a confidential client. It never logs users in: it only
- *                 authenticates at /oauth2/introspect to ask "is this access token still active?"
- *                 (a revoked user's token answers active=false at once).
+ *   student-api : the student API ITSELF, as a confidential client. It never logs users in. It asks
+ *                 /oauth2/introspect "is this access token still active?", and manages its own users
+ *                 through the admin API with service tokens (client_credentials, scope auth-server).
  */
 @Component
 @Profile("dev")
@@ -117,9 +118,16 @@ public class DevClientInitializer implements CommandLineRunner {
                 .clientName("Student API (token introspection)")
                 .clientSecret(passwordEncoder.encode(studentApiSecret))
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                // A client must have a grant type; this one is never used to call other APIs
+                // Service tokens (client_credentials) for auth-server's admin API: student-api creates and
+                // manages ITS OWN users there (AdminCaller limits it to accounts with only student-api roles)
                 .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                .clientSettings(ClientSettings.builder().requireAuthorizationConsent(false).build())
+                .scope("auth-server")
+                .clientSettings(ClientSettings.builder()
+                        .requireAuthorizationConsent(false)
+                        .setting(AccessTokenClaimsCustomizer.CLIENT_AUTHORITIES_SETTING_PREFIX + "auth-server",
+                                "user:read,user:manage")
+                        .build())
+                .tokenSettings(TokenSettings.builder().accessTokenTimeToLive(Duration.ofMinutes(5)).build())
                 .build();
     }
 

@@ -41,7 +41,7 @@ public class UsersAdminController {
             String username,
             @NotBlank @Size(min = 8, max = 128) String password,
             @Email @Size(max = 255) String email,
-            boolean emailVerified,
+            Boolean emailVerified,                    // optional: missing = false
             @Size(max = 100) String givenName,
             @Size(max = 100) String familyName) {
     }
@@ -66,7 +66,7 @@ public class UsersAdminController {
         }
         AppUser user = new AppUser(request.username(), passwordEncoder.encode(request.password()));
         user.setEmail(request.email());
-        user.setEmailVerified(request.emailVerified());
+        user.setEmailVerified(Boolean.TRUE.equals(request.emailVerified()));
         user.setGivenName(request.givenName());
         user.setFamilyName(request.familyName());
         appUserRepository.save(user);

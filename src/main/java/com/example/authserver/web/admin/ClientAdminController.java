@@ -60,8 +60,8 @@ public class ClientAdminController {
             @NotBlank @Size(max = 100) @Pattern(regexp = "[a-z0-9][a-z0-9-]*", message = "use lower-case letters, digits and -")
             String clientId,
             @NotBlank @Size(max = 200) String clientName,
-            boolean confidential,
-            boolean thirdParty,
+            Boolean confidential,                     // optional: missing = false (public client)
+            Boolean thirdParty,                       // optional: missing = false (no consent screen)
             @NotEmpty List<@NotBlank String> redirectUris,
             List<String> postLogoutRedirectUris,
             @NotEmpty List<@NotBlank String> scopes,
@@ -103,7 +103,8 @@ public class ClientAdminController {
         if (clients.findByClientId(request.clientId()) != null) {
             throw new IllegalStateException("Client '" + request.clientId() + "' exists");
         }
-        String secret = request.confidential() ? newSecret() : null;
+        boolean confidential = Boolean.TRUE.equals(request.confidential());
+        String secret = confidential ? newSecret() : null;
 
         RegisteredClient.Builder builder = RegisteredClient.withId(UUID.randomUUID().toString())
                 .clientId(request.clientId())
@@ -115,12 +116,12 @@ public class ClientAdminController {
                 .scopes(scopes -> scopes.addAll(request.scopes()))
                 .clientSettings(ClientSettings.builder()
                         .requireProofKey(true)
-                        .requireAuthorizationConsent(request.thirdParty())
+                        .requireAuthorizationConsent(Boolean.TRUE.equals(request.thirdParty()))
                         .build());
 
         TokenSettings.Builder tokens = TokenSettings.builder()
                 .accessTokenTimeToLive(Duration.ofMinutes(request.accessTokenMinutes() == null ? 5 : request.accessTokenMinutes()));
-        if (request.confidential()) {
+        if (confidential) {
             builder.clientSecret(passwordEncoder.encode(secret))
                     .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                     .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN);
@@ -131,7 +132,7 @@ public class ClientAdminController {
         }
         RegisteredClient client = builder.tokenSettings(tokens.build()).build();
         clients.save(client);
-        auditLog.event("CLIENT_CREATED", client.getClientId(), request.confidential() ? "confidential" : "public");
+        auditLog.event("CLIENT_CREATED", client.getClientId(), confidential ? "confidential" : "public");
         return new CreatedClientResponse(ClientResponse.of(client), secret);
     }
 

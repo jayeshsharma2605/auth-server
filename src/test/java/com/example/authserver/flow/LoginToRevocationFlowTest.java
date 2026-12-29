@@ -57,6 +57,7 @@ class LoginToRevocationFlowTest {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired UserRevocationService revocation;
     @Value("${app.dev.demo-client-secret}") String clientSecret;
+    @Value("${app.dev.student-api-secret}") String studentApiSecret;
 
     @BeforeEach
     void createUser() {
@@ -184,6 +185,40 @@ class LoginToRevocationFlowTest {
     void unknownUserGetsTheSameMessageAsAWrongPassword() throws Exception {
         mvc.perform(formLogin().user("no-such-user-xyz").password("whatever"))
                 .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void serviceClientManagesOnlyItsOwnUsers() throws Exception {
+        // student-api, acting as itself, gets a service token for the admin API
+        String answer = mvc.perform(post("/oauth2/token").with(httpBasic("student-api", studentApiSecret))
+                        .param("grant_type", "client_credentials")
+                        .param("scope", "auth-server"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String bearer = "Bearer " + JsonPath.<String>read(answer, "$.access_token");
+
+        // Allowed: create a user and give it a student-api role
+        mvc.perform(post("/api/admin/users").header("Authorization", bearer)
+                        .contentType("application/json")
+                        .content("{\"username\":\"svc-created-user\",\"password\":\"svc-created-pass-1\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/admin/users/svc-created-user/roles").header("Authorization", bearer)
+                        .contentType("application/json")
+                        .content("{\"application\":\"student-api\",\"role\":\"STUDENT\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/admin/users/svc-created-user/disable").header("Authorization", bearer))
+                .andExpect(status().isOk());
+
+        // Refused: roles of another application, and accounts with roles outside student-api
+        mvc.perform(post("/api/admin/users/svc-created-user/roles").header("Authorization", bearer)
+                        .contentType("application/json")
+                        .content("{\"application\":\"auth-server\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/users/admin/disable").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        // ...and the applications/clients admin needs permissions a service token does not have
+        mvc.perform(get("/api/admin/clients").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
     }
 
     private MockHttpSession login(String password) throws Exception {

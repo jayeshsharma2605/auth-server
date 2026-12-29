@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-step sign-in - auth-server</title><link rel="stylesheet" th:href="@{/css/auth.css}"></head>
+<body>
+<main class="card">
+  <div class="brand">auth-server</div>
+  <h1>Two-step sign-in</h1>
+  <div class="notice bad" th:if="${param.error}">That code is not right. Codes change every 30 seconds.</div>
+  <div class="notice good" th:if="${param.enabled}">Two-step sign-in is on. You will be asked for a code after your password.</div>
+  <div class="notice good" th:if="${param.disabled}">Two-step sign-in is off.</div>
+
+  <div th:if="${enabled}">
+    <p>Two-step sign-in is <strong>on</strong>. To turn it off, enter a current code from your app.</p>
+    <form method="post" th:action="@{/account/mfa/disable}">
+      <label for="code-off">Code</label>
+      <input id="code-off" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+      <button class="secondary" type="submit">Turn off</button>
+    </form>
+  </div>
+
+  <div th:unless="${enabled}">
+    <p>1. In your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, ...) add an account
+       with this setup key (time-based):</p>
+    <span class="secret" th:text="${secret}"></span>
+    <p class="muted">Or open this link on the phone with the app: <a th:href="${otpauthUri}">otpauth link</a></p>
+    <p>2. Enter the 6-digit code the app shows:</p>
+    <form method="post" th:action="@{/account/mfa/enable}">
+      <label for="code-on">Code</label>
+      <input id="code-on" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
+      <button type="submit">Turn on</button>
+    </form>
+  </div>
+  <div class="links"><a th:href="@{/}">Back to my account</a></div>
+</main>
+</body></html>

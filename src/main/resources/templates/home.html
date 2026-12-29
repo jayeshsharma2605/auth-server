@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My account - auth-server</title><link rel="stylesheet" th:href="@{/css/auth.css}"></head>
+<body>
+<main class="card wide">
+  <div class="brand">auth-server</div>
+  <h1>My account</h1>
+  <table>
+    <tr><th>Username</th><td th:text="${user.username}"></td></tr>
+    <tr><th>Name</th><td th:text="${(user.givenName ?: '') + ' ' + (user.familyName ?: '')}"></td></tr>
+    <tr><th>Email</th><td><span th:text="${user.email ?: '-'}"></span>
+        <span class="tag" th:if="${user.email != null}" th:text="${user.emailVerified} ? 'verified' : 'not verified'"></span></td></tr>
+    <tr><th>Two-step sign-in</th><td th:text="${user.mfaEnabled} ? 'On (authenticator app)' : 'Off'"></td></tr>
+  </table>
+  <h2 style="font-size:16px">Access</h2>
+  <p class="muted" th:if="${access.isEmpty()}">You have no access to any application yet. An administrator grants it.</p>
+  <table th:unless="${access.isEmpty()}">
+    <tr th:each="entry : ${access}"><th th:text="${entry.key}"></th>
+      <td><span class="tag" th:each="a : ${entry.value}" th:text="${a}"></span></td></tr>
+  </table>
+  <div class="row">
+    <a class="button" th:href="@{/account/password}">Change password</a>
+    <a class="button" th:href="@{/account/mfa}" th:text="${user.mfaEnabled} ? 'Manage two-step sign-in' : 'Turn on two-step sign-in'"></a>
+  </div>
+  <form method="post" th:action="@{/logout}"><button class="secondary" type="submit">Sign out</button></form>
+</main>
+</body></html>

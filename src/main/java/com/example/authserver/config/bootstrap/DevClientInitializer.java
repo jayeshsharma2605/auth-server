@@ -27,6 +27,9 @@ import java.util.UUID;
  *   demo-client : CONFIDENTIAL web app (has a secret, kept on its server). Gets refresh tokens, which are
  *                 ROTATED on every use. Short 2-minute access tokens so you can watch a refresh happen.
  *                 Registered post-logout URI, so "log out" ends the auth-server session too (single logout).
+ *   student-api : the student API ITSELF, as a confidential client. It never logs users in: it only
+ *                 authenticates at /oauth2/introspect to ask "is this access token still active?"
+ *                 (a revoked user's token answers active=false at once).
  */
 @Component
 @Profile("dev")
@@ -38,13 +41,16 @@ public class DevClientInitializer implements CommandLineRunner {
     private final RegisteredClientRepository clients;
     private final PasswordEncoder passwordEncoder;
     private final String demoClientSecret;
+    private final String studentApiSecret;
 
     public DevClientInitializer(RegisteredClientRepository clients,
                                 PasswordEncoder passwordEncoder,
-                                @Value("${app.dev.demo-client-secret:}") String demoClientSecret) {
+                                @Value("${app.dev.demo-client-secret:}") String demoClientSecret,
+                                @Value("${app.dev.student-api-secret:}") String studentApiSecret) {
         this.clients = clients;
         this.passwordEncoder = passwordEncoder;
         this.demoClientSecret = demoClientSecret;
+        this.studentApiSecret = studentApiSecret;
     }
 
     @Override
@@ -54,6 +60,11 @@ public class DevClientInitializer implements CommandLineRunner {
             log.warn("Dev: app.dev.demo-client-secret is not set - 'demo-client' not registered");
         } else {
             registerOrUpdate(demoClient());
+        }
+        if (studentApiSecret.isBlank()) {
+            log.warn("Dev: app.dev.student-api-secret is not set - 'student-api' (introspection) not registered");
+        } else {
+            registerOrUpdate(studentApi());
         }
     }
 
@@ -97,6 +108,18 @@ public class DevClientInitializer implements CommandLineRunner {
                         // Short: other APIs only notice a revocation when the token expires
                         .accessTokenTimeToLive(Duration.ofMinutes(5))
                         .build())
+                .build();
+    }
+
+    private RegisteredClient studentApi() {
+        return RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId("student-api")
+                .clientName("Student API (token introspection)")
+                .clientSecret(passwordEncoder.encode(studentApiSecret))
+                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                // A client must have a grant type; this one is never used to call other APIs
+                .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+                .clientSettings(ClientSettings.builder().requireAuthorizationConsent(false).build())
                 .build();
     }
 

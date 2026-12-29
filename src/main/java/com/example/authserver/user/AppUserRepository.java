@@ -12,6 +12,12 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     boolean existsByUsername(String username);
 
+    Optional<AppUser> findByEmailIgnoreCase(String email);
+
+    boolean existsByEmailIgnoreCase(String email);
+
+    java.util.List<AppUser> findAllByOrderByUsername();
+
     /** Does any user have this role in this application? (e.g. "auth-server", "ADMIN") */
     @Query("""
             select count(u) > 0 from AppUser u join u.roles r

@@ -82,6 +82,13 @@ public class AppUser {
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
+    // Multi-factor authentication with an authenticator app (TOTP); secret is Base32
+    @Column(name = "mfa_secret", length = 64)
+    private String mfaSecret;
+
+    @Column(name = "mfa_enabled", nullable = false)
+    private boolean mfaEnabled = false;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -114,6 +121,7 @@ public class AppUser {
 
     public Set<Role> getRoles() { return roles; }
     public void addRole(Role role) { this.roles.add(role); }
+    public void removeRole(Role role) { this.roles.remove(role); }
 
     public Set<Permission> getPermissions() { return permissions; }
     public void addPermission(Permission permission) { this.permissions.add(permission); }
@@ -150,6 +158,19 @@ public class AppUser {
     /** Locked right now, either by an admin or temporarily after too many wrong passwords? */
     public boolean isLockedAt(Instant now) {
         return !accountNonLocked || (lockedUntil != null && lockedUntil.isAfter(now));
+    }
+
+    public String getMfaSecret() { return mfaSecret; }
+    public boolean isMfaEnabled() { return mfaEnabled; }
+
+    public void enableMfa(String secret) {
+        this.mfaSecret = secret;
+        this.mfaEnabled = true;
+    }
+
+    public void disableMfa() {
+        this.mfaSecret = null;
+        this.mfaEnabled = false;
     }
 
     public LocalDateTime getCreatedAt() { return createdAt; }

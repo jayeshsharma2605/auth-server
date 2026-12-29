@@ -26,7 +26,7 @@ class LoginAttemptServiceTest {
     private final AppUserRepository users = mock(AppUserRepository.class);
     private final AppUser student = new AppUser("student1", "{bcrypt}hash");
     private final LoginAttemptService service = new LoginAttemptService(
-            users, Clock.fixed(NOW, ZoneOffset.UTC), 3, Duration.ofMinutes(15));
+            users, new AuditLog(), Clock.fixed(NOW, ZoneOffset.UTC), 3, Duration.ofMinutes(15));
 
     LoginAttemptServiceTest() {
         when(users.findByUsername("student1")).thenReturn(Optional.of(student));

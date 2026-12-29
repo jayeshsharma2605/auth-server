@@ -1,5 +1,7 @@
 package com.example.authserver.config;
 
+import com.example.authserver.mfa.MfaAwareLoginSuccessHandler;
+import com.example.authserver.mfa.MfaPendingFilter;
 import com.example.authserver.security.TokenVersionValidator;
 import com.example.authserver.user.AppUserRepository;
 import com.example.authserver.user.RoleNames;
@@ -28,17 +30,23 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
 import java.util.Collection;
+import java.util.Map;
 
 /**
  * Three filter chains, tried in order:
  *   1. the OAuth2 / OpenID Connect protocol endpoints (/oauth2/**, /userinfo, /connect/logout, discovery)
  *   2. the admin API (/api/admin/**): bearer access tokens for application "auth-server" only
- *   3. everything else: the login page and the SSO session
+ *   3. everything else: login (password, then the MFA code if the user has MFA), the SSO session,
+ *      self-service pages (sign up, confirm email, forgot / reset password) and "my account" 
  *
  * app.security.require-https=true (prod profile) redirects plain HTTP to HTTPS in all three.
  */
@@ -73,7 +81,9 @@ public class SecurityConfig {
                         new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
                 // /userinfo is called with an access token: checked by the JwtDecoder bean (signature,
                 // expiry, issuer AND "ver" = current token_version, so revoked tokens fail at once)
-                .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()));
+                .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
+                // Password OK but MFA code still missing: no authorization code for any client yet
+                .addFilterAfter(new MfaPendingFilter(), SecurityContextHolderFilter.class);
         trackSessions(http);
         httpsIfRequired(http);
         return http.build();
@@ -104,18 +114,35 @@ public class SecurityConfig {
 
     @Bean
     @Order(3)
-    public SecurityFilterChain loginChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain loginChain(HttpSecurity http, AppUserRepository appUserRepository) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/login", "/error", "/favicon.ico", "/css/**").permitAll()
+                        .requestMatchers("/login", "/error", "/favicon.ico", "/css/**",
+                                "/register", "/verify-email", "/forgot-password", "/reset-password",
+                                "/actuator/health").permitAll()
                         .anyRequest().authenticated())
-                // The login form: POST /login checks the password via DatabaseUserDetailsService + BCrypt,
-                // then stores the user in the HTTP session (the SSO session).
-                // CSRF protection stays ON (the default): a browser form must carry the hidden _csrf token.
-                .formLogin(Customizer.withDefaults());
+                // auth-server's own login page (LoginController). POST /login checks the password via
+                // DatabaseUserDetailsService + BCrypt and stores the user in the HTTP session (the SSO session).
+                // CSRF protection stays ON (the default): every form carries the hidden _csrf token.
+                .formLogin(form -> form
+                        .loginPage("/login")
+                        .successHandler(new MfaAwareLoginSuccessHandler(appUserRepository))
+                        .failureHandler(loginFailureHandler()))
+                .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
+                .addFilterAfter(new MfaPendingFilter(), SecurityContextHolderFilter.class);
         trackSessions(http);
         httpsIfRequired(http);
         return http.build();
+    }
+
+    /** Why the login failed, as a query parameter the login page turns into a clear message. */
+    private static ExceptionMappingAuthenticationFailureHandler loginFailureHandler() {
+        ExceptionMappingAuthenticationFailureHandler handler = new ExceptionMappingAuthenticationFailureHandler();
+        handler.setDefaultFailureUrl("/login?error");
+        handler.setExceptionMappings(Map.of(
+                LockedException.class.getName(), "/login?locked",
+                DisabledException.class.getName(), "/login?disabled"));
+        return handler;
     }
 
     /**

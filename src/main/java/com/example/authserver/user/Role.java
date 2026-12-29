@@ -54,6 +54,12 @@ public class Role {
     public String getDescription() { return description; }
     public Set<Permission> getPermissions() { return permissions; }
 
+    /** Replaces all permissions of this role. */
+    public void setPermissions(Set<Permission> permissions) {
+        this.permissions.clear();
+        this.permissions.addAll(permissions);
+    }
+
     public boolean isGlobal() {
         return application == null;
     }

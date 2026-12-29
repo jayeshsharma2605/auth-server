@@ -28,10 +28,10 @@
   </div>
 
   <div th:unless="${enabled}">
-    <p>1. In your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, ...) add an account
-       with this setup key (time-based):</p>
+    <p>1. Scan this QR code with your authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, ...):</p>
+    <div style="text-align:center" th:utext="${qrSvg}"></div>
+    <p class="muted">Can't scan? Add an account in the app with this setup key (time-based):</p>
     <span class="secret" th:text="${secret}"></span>
-    <p class="muted">Or open this link on the phone with the app: <a th:href="${otpauthUri}">otpauth link</a></p>
     <p>2. Enter the 6-digit code the app shows:</p>
     <form method="post" th:action="@{/account/mfa/enable}">
       <label for="code-on">Code</label>

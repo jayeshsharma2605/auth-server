@@ -119,7 +119,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/login", "/error", "/favicon.ico", "/css/**",
                                 "/register", "/verify-email", "/forgot-password", "/reset-password",
-                                "/actuator/health").permitAll()
+                                "/actuator/health", "/actuator/prometheus").permitAll()   // actuator: management port, 127.0.0.1 only
                         .anyRequest().authenticated())
                 // auth-server's own login page (LoginController). POST /login checks the password via
                 // DatabaseUserDetailsService + BCrypt and stores the user in the HTTP session (the SSO session).

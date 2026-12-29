@@ -10,7 +10,7 @@ once, here, and get access tokens that carry only what they may do in the applic
 | Database | PostgreSQL `auth_db`, schema managed by Flyway (`db/migration`, dev data in `db/dev-seed`) |
 | Secrets | `src/main/resources/local.properties` (git-ignored) or environment variables |
 | Signing key | `keys/auth-server-signing.p12` (git-ignored), see [keys/README.md](keys/README.md) |
-| Health | `GET /actuator/health` |
+| Monitoring | `http://127.0.0.1:9091/actuator/health` and `/actuator/prometheus` (own port, this machine only) |
 
 ## Run it locally
 
@@ -109,13 +109,16 @@ Call with an access token for application `auth-server` (scope `auth-server`) of
 | HTTPS | Profile `prod`: HTTPS redirect, secure cookies, forwarded headers, no error details |
 | Cookies | HttpOnly, SameSite=Lax; CSRF protection on every form |
 | Audit | Logger `AUDIT`: logins, failures, lockouts, registrations, resets, MFA changes, admin actions |
+| Rate limiting | At most 30 POSTs per minute per IP to login, MFA, sign-up, reset and token endpoints (429 + Retry-After) |
+| Metrics | Every audit event is counted: `auth_events_total{action=...}` at `/actuator/prometheus` |
 | Housekeeping | `CleanupJob` deletes expired authorizations and used email links every hour |
 
 ## Email
 
-In development, emails are **written to the log** (logger `EMAIL`) instead of being sent; open the
-verification / reset link from there. For a real deployment, implement `mail/EmailSender` with SMTP
-(`spring-boot-starter-mail`).
+In development (`app.mail.mode=log`) emails are **written to the log** (logger `EMAIL`); open the
+verification / reset link from there. For real email set `app.mail.mode=smtp`, `app.mail.from` and the
+standard `spring.mail.*` settings (host, port, username; the password in `local.properties` or an
+environment variable). See `mail/SmtpEmailSender`.
 
 ## Tests
 
@@ -127,6 +130,7 @@ disabled-user cases, against `auth_db` (rolled back).
 
 - `SPRING_PROFILES_ACTIVE=prod`, `AUTH_SERVER_ISSUER=https://...`, DB and signing-key variables
 - Never the `dev` profile (it registers test clients and demo users)
-- A real `EmailSender` (SMTP)
+- `app.mail.mode=smtp` with real SMTP settings
+- The management port (9091) reachable only from the monitoring network
 - Register clients and applications through the admin API
 - Send the `AUDIT` logger to its own log store

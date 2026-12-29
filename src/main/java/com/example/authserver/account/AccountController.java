@@ -1,6 +1,7 @@
 package com.example.authserver.account;
 
 import com.example.authserver.mfa.MfaRecoveryService;
+import com.example.authserver.mfa.QrCodeService;
 import com.example.authserver.mfa.TotpService;
 import com.example.authserver.security.ApplicationAuthorities;
 import com.example.authserver.security.AuditLog;
@@ -40,17 +41,20 @@ public class AccountController {
     private final AccountService accountService;
     private final TotpService totp;
     private final MfaRecoveryService recoveryCodes;
+    private final QrCodeService qrCodes;
     private final AuditLog auditLog;
 
     public AccountController(AppUserRepository users, ApplicationRepository applications,
                              ApplicationAuthorities applicationAuthorities, AccountService accountService,
-                             TotpService totp, MfaRecoveryService recoveryCodes, AuditLog auditLog) {
+                             TotpService totp, MfaRecoveryService recoveryCodes, QrCodeService qrCodes,
+                             AuditLog auditLog) {
         this.users = users;
         this.applications = applications;
         this.applicationAuthorities = applicationAuthorities;
         this.accountService = accountService;
         this.totp = totp;
         this.recoveryCodes = recoveryCodes;
+        this.qrCodes = qrCodes;
         this.auditLog = auditLog;
     }
 
@@ -108,7 +112,9 @@ public class AccountController {
                 session.setAttribute(MFA_SETUP_SECRET, secret);   // saved only after a correct code
             }
             model.addAttribute("secret", secret.replaceAll("(.{4})(?!$)", "$1 "));
-            model.addAttribute("otpauthUri", totp.otpauthUri("auth-server", user.getUsername(), secret));
+            String otpauthUri = totp.otpauthUri("auth-server", user.getUsername(), secret);
+            model.addAttribute("otpauthUri", otpauthUri);
+            model.addAttribute("qrSvg", qrCodes.svg(otpauthUri));
         }
         return "account-mfa";
     }

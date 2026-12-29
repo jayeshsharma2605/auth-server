@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * Uses the dev clients (demo-client) and the dev seed (student-api roles), like a local run.
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.security.rate-limit.requests-per-minute=10000")   // many logins in a few seconds
 @AutoConfigureMockMvc
 @Transactional
 class LoginToRevocationFlowTest {

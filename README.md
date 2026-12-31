@@ -12,6 +12,11 @@ once, here, and get access tokens that carry only what they may do in the applic
 | Signing key | `keys/auth-server-signing.p12` (git-ignored), see [keys/README.md](keys/README.md) |
 | Monitoring | `http://127.0.0.1:9091/actuator/health` and `/actuator/prometheus` (own port, this machine only) |
 
+## See it working with real applications
+
+- [spring-security-project](https://github.com/jayeshsharma2605/spring-security-project): the `student-api` resource server that trusts these tokens
+- [demo-client](https://github.com/jayeshsharma2605/demo-client): a web app that logs in here, refreshes tokens and does single logout
+
 ## Run it locally
 
 1. Create the database `auth_db` in PostgreSQL.
